@@ -15,7 +15,7 @@
   },
   "plugins": [
     {
-      "name": "@glacier2019/dsh-drift-guard",
+      "name": "@glacier2026/dsh-drift-guard",
       "title": {
         "en": "Drift guard",
         "zh": "偏离守护"

@@ -13,7 +13,7 @@
  */
 
 window.__ModuleLoader__.load({
-  id: '@glacier2019/dsh-drift-guard',
+  id: '@glacier2026/dsh-drift-guard',
   factory(require) {
     const React = require('react')
     const h = React.createElement

@@ -107,7 +107,7 @@ streak 决定档位。连续 `remindAfter` 条偏离后，agent 收到一条提�
 ```yaml
 - insert:
     - id: drift-guard
-      name: '@glacier2019/dsh-drift-guard'
+      name: '@glacier2026/dsh-drift-guard'
       config:
         remindAfter: 2
         escalateAfter: 3

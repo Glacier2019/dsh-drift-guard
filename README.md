@@ -37,7 +37,7 @@ Add this repository's market index URL as an index source in **Discover**, then 
 ### From npm
 
 ```sh
-dsh plugin add @glacier2019/dsh-drift-guard
+dsh plugin add @glacier2026/dsh-drift-guard
 ```
 
 `index.js` changes need a restart of `dsh web`; client-only changes need a page refresh.
@@ -59,7 +59,7 @@ Everything is set in `cordis.patch.yml` (or the plugin config in your compositio
 
 ```yaml
 - id: drift-guard
-  name: '@glacier2019/dsh-drift-guard'
+  name: '@glacier2026/dsh-drift-guard'
   config:
     minCoverage: 0.2       # answer/task overlap below which a step counts as drifting
     remindAfter: 2         # consecutive drifting steps before a reminder
