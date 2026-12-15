@@ -1,0 +1,56 @@
+# Anchor the agent to the human's task and re-align it when answers drift.
+#
+# This plugin only adds a message. It cannot delete or revert history: DSH has
+# no rollback API. Recovery is a reminder plus, optionally, the DSH compaction
+# service rewriting older history.
+- insert:
+    - id: drift-guard
+      name: '@local/dsh-drift-guard'
+      config:
+        enabled: true
+        locale: zh
+        windowSteps: 8
+        maxAnchors: 24
+        anchorMinLength: 3
+        minCoverage: 0.2
+        minAnswerChars: 40
+        remindAfter: 2
+        escalateAfter: 4
+        # remind | compact | judge.
+        # 'compact' needs the separate compaction plugin; without it the
+        # escalation level injects a reminder only and logs a warning at load.
+        # 'judge' asks a small model once per drifting answer, which costs one
+        # extra request.
+        recovery: judge
+        # deferred scores the answer on the next step; immediate scores it when
+        # the answer is committed. Both land the reminder on a later step,
+        # because a sent answer cannot be pulled back.
+        checkTiming: deferred
+        maxReminderChars: 1200
+        # false keeps the first human message as the anchor for the whole
+        # session, so a follow-up question does not silently move the baseline
+        # and a compaction cannot strand the anchor on a padding message.
+        resetOnNewHuman: false
+        # A human message shorter than tinyHumanChars carries no task. With the
+        # next switch on, such a message keeps the previous anchor and streak
+        # instead of moving the baseline to "好" or "ok".
+        tinyHumanChars: 3
+        resetOnTinyHuman: false
+        # Streak needed before each recovery runs. Keeping them independent of
+        # remindAfter/escalateAfter lets a deployment pay for a model call or a
+        # compaction later than it first speaks up.
+        judgeAfter: 4
+        compactAfter: 4
+        judge:
+          # Set to false to skip the semantic check even with recovery: judge.
+          enabled: true
+          # Empty provider/model reuse the agent's own route. Set both or
+          # neither: a half route is reported and the check is disabled.
+          provider: ''
+          model: ''
+          maxTokens: 8
+          timeoutMs: 2000
+          maxSectionChars: 1200
+          # Only this many recent messages are handed to the judge; the session
+          # history and the word score are unaffected.
+          maxContext: 6

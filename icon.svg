@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Drift guard">
+  <rect width="128" height="128" rx="28" fill="#0f172a"/>
+  <path d="M26 88 C46 40, 62 40, 82 78" fill="none" stroke="#38bdf8" stroke-width="7" stroke-linecap="round"/>
+  <path d="M82 78 C90 94, 98 96, 104 90" fill="none" stroke="#f59e0b" stroke-width="7" stroke-linecap="round" stroke-dasharray="10 9"/>
+  <circle cx="82" cy="78" r="9" fill="#0f172a" stroke="#f59e0b" stroke-width="6"/>
+</svg>

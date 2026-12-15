@@ -1,0 +1,70 @@
+{
+  "name": "dsh-drift-guard",
+  "version": "1.0.0",
+  "description": "Notices when an AI agent's answers drift from the human task, confirms the drift with a small model check, and re-anchors the next request.",
+  "license": "MIT",
+  "author": "dsh-drift-guard contributors",
+  "homepage": "https://github.com/Glacier2019/dsh-drift-guard#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Glacier2019/dsh-drift-guard.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Glacier2019/dsh-drift-guard/issues"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "drift",
+    "guard",
+    "agent",
+    "prompt",
+    "alignment",
+    "cordis"
+  ],
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*": "./locale/*",
+    "./package.json": "./package.json",
+    "./icon": "./icon.svg",
+    "./docs/*": "./docs/*"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale",
+    "scripts",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "dsh": ">=0.2.3-alpha.4"
+  },
+  "scripts": {
+    "check": "node --check index.js && node --check client.js",
+    "test": "node test/run.mjs",
+    "panel": "node test/panel.mjs",
+    "verify": "node scripts/verify-restart.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-slots"
+      ]
+    }
+  }
+}

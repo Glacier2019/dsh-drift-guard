@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "偏离守护",
+    "description": "发现回答开始偏离人类任务时先做一次小模型语义确认，确认后才注入重新对齐的提醒。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

@@ -1,0 +1,6 @@
+node_modules/
+.probe-storages/
+.plugin-market-cache/
+output/
+*.log
+.DS_Store

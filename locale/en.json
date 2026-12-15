@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Drift guard",
+    "description": "Notices when answers stop matching the human task, and uses a small model check to confirm the drift before re-aligning.",
+    "detail": "docs/DETAIL.md"
+  }
+}
