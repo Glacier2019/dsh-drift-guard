@@ -1,0 +1,64 @@
+{
+  "format": 1,
+  "title": "Drift guard",
+  "description": "Drift detection for long agent sessions",
+  "metadata": {
+    "sortKeys": {
+      "github_stars": {
+        "title": {
+          "en": "GitHub stars",
+          "zh": "GitHub 星标数"
+        },
+        "order": "desc"
+      }
+    }
+  },
+  "plugins": [
+    {
+      "name": "@glacier2019/dsh-drift-guard",
+      "title": {
+        "en": "Drift guard",
+        "zh": "偏离守护"
+      },
+      "description": {
+        "en": "Notices when answers stop matching the human task, and uses a small model check to confirm the drift before re-aligning.",
+        "zh": "发现回答开始偏离人类任务时先做一次小模型语义确认，确认后才注入重新对齐的提醒。"
+      },
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMjgiIGhlaWdodD0iMTI4IiB2aWV3Qm94PSIwIDAgMTI4IDEyOCIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJEcmlmdCBndWFyZCI+CiAgPHJlY3Qgd2lkdGg9IjEyOCIgaGVpZ2h0PSIxMjgiIHJ4PSIyOCIgZmlsbD0iIzBmMTcyYSIvPgogIDxwYXRoIGQ9Ik0yNiA4OCBDNDYgNDAsIDYyIDQwLCA4MiA3OCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMzhiZGY4IiBzdHJva2Utd2lkdGg9IjciIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgogIDxwYXRoIGQ9Ik04MiA3OCBDOTAgOTQsIDk4IDk2LCAxMDQgOTAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2Y1OWUwYiIgc3Ryb2tlLXdpZHRoPSI3IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1kYXNoYXJyYXk9IjEwIDkiLz4KICA8Y2lyY2xlIGN4PSI4MiIgY3k9Ijc4IiByPSI5IiBmaWxsPSIjMGYxNzJhIiBzdHJva2U9IiNmNTllMGIiIHN0cm9rZS13aWR0aD0iNiIvPgo8L3N2Zz4K",
+      "author": "dsh-drift-guard contributors",
+      "homepage": "https://github.com/Glacier2019/dsh-drift-guard#readme",
+      "repository": {
+        "url": "https://github.com/Glacier2019/dsh-drift-guard"
+      },
+      "metadata": {
+        "keywords": [
+          "dsh-plugin",
+          "deepseek-harness",
+          "drift",
+          "guard",
+          "agent",
+          "prompt",
+          "alignment",
+          "cordis"
+        ],
+        "sortKeys": {
+          "github_stars": 0
+        }
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "publishTimestamp": 1797308862,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/Glacier2019/dsh-drift-guard",
+            "commit": "dd8c405228a387431087f2e86dc1a6069a3dbdd9"
+          },
+          "engines": {
+            "dsh": ">=0.2.3-alpha.4"
+          }
+        }
+      ]
+    }
+  ]
+}
