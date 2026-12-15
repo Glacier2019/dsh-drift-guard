@@ -2,17 +2,6 @@
   "format": 1,
   "title": "Drift guard",
   "description": "Drift detection for long agent sessions",
-  "metadata": {
-    "sortKeys": {
-      "github_stars": {
-        "title": {
-          "en": "GitHub stars",
-          "zh": "GitHub 星标数"
-        },
-        "order": "desc"
-      }
-    }
-  },
   "plugins": [
     {
       "name": "@glacier202612/dsh-drift-guard",
@@ -40,19 +29,14 @@
           "prompt",
           "alignment",
           "cordis"
-        ],
-        "sortKeys": {
-          "github_stars": 0
-        }
+        ]
       },
       "versions": [
         {
           "version": "1.0.0",
-          "publishTimestamp": 1797308862,
+          "publishTimestamp": 1797338225,
           "source": {
-            "type": "git",
-            "url": "https://github.com/Glacier2019/dsh-drift-guard",
-            "commit": "dd8c405228a387431087f2e86dc1a6069a3dbdd9"
+            "type": "npm"
           },
           "engines": {
             "dsh": ">=0.2.3-alpha.4"
