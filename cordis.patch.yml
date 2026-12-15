@@ -5,7 +5,7 @@
 # service rewriting older history.
 - insert:
     - id: drift-guard
-      name: '@local/dsh-drift-guard'
+      name: '@glacier2019/dsh-drift-guard'
       config:
         enabled: true
         locale: zh

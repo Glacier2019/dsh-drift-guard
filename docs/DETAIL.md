@@ -107,7 +107,7 @@ A recommended starting point — reminders only, no extra requests, until the fa
 ```yaml
 - insert:
     - id: drift-guard
-      name: '@local/dsh-drift-guard'
+      name: '@glacier2019/dsh-drift-guard'
       config:
         remindAfter: 2
         escalateAfter: 3

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300" role="img" aria-label="Drift guard scores each answer against the task anchors, then asks a small model to confirm the drift before injecting a re-alignment reminder">
+  <rect width="640" height="300" fill="#0f172a"/>
+  <text x="32" y="44" fill="#e2e8f0" font-family="system-ui, sans-serif" font-size="20" font-weight="600">Drift guard</text>
+  <text x="32" y="68" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="13">task anchors · answer coverage · judge · re-alignment</text>
+
+  <rect x="32" y="92" width="132" height="58" rx="10" fill="#1e293b" stroke="#38bdf8"/>
+  <text x="46" y="115" fill="#38bdf8" font-family="system-ui, sans-serif" font-size="12">human task</text>
+  <text x="46" y="134" fill="#cbd5e1" font-family="system-ui, sans-serif" font-size="11">anchor terms</text>
+
+  <path d="M172 121 H206" stroke="#475569" stroke-width="2" marker-end="url(#a)"/>
+  <defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6" fill="#475569"/></marker></defs>
+
+  <rect x="214" y="92" width="132" height="58" rx="10" fill="#1e293b" stroke="#334155"/>
+  <text x="228" y="115" fill="#e2e8f0" font-family="system-ui, sans-serif" font-size="12">coverage</text>
+  <text x="228" y="134" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="11">lexical score</text>
+
+  <path d="M354 121 H388" stroke="#475569" stroke-width="2" marker-end="url(#a)"/>
+
+  <rect x="396" y="92" width="132" height="58" rx="10" fill="#1e293b" stroke="#a78bfa"/>
+  <text x="410" y="115" fill="#a78bfa" font-family="system-ui, sans-serif" font-size="12">judge</text>
+  <text x="410" y="134" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="11">aligned / drifted</text>
+
+  <path d="M536 121 H566" stroke="#475569" stroke-width="2" marker-end="url(#a)"/>
+
+  <rect x="574" y="92" width="34" height="58" rx="10" fill="#1e293b" stroke="#f59e0b"/>
+  <text x="586" y="126" fill="#f59e0b" font-family="system-ui, sans-serif" font-size="12">N</text>
+
+  <rect x="32" y="176" width="576" height="94" rx="10" fill="#111c31" stroke="#1e293b"/>
+  <text x="48" y="200" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="11">&lt;system-reminder&gt;</text>
+  <text x="48" y="222" fill="#e2e8f0" font-family="system-ui, sans-serif" font-size="12">已经连续多轮偏离。先复述原始任务，再列出已完成与仍缺失的部分。</text>
+  <text x="48" y="242" fill="#a78bfa" font-family="system-ui, sans-serif" font-size="11">judge: drifted — the note is injected with its verdict attached</text>
+  <text x="48" y="260" fill="#64748b" font-family="system-ui, sans-serif" font-size="11">judge: aligned — no note; the streak is a paraphrase, not drift</text>
+</svg>

@@ -28,7 +28,7 @@ let checks = 0
 /** Builds a profile directory that declares and resolves the plugin, or not. */
 const profileOf = (label, { declare = true, link = true } = {}) => {
   const dir = join(root, label)
-  mkdirSync(join(dir, 'node_modules', '@local'), { recursive: true })
+  mkdirSync(join(dir, 'node_modules', dirname(name)), { recursive: true })
   writeFileSync(join(dir, 'package.json'), JSON.stringify({
     name: `probe-${label}`,
     private: true,

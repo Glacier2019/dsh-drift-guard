@@ -34,10 +34,10 @@ Or add the same spec to your profile's `package.json` dependencies and restart `
 
 Add this repository's market index URL as an index source in **Discover**, then install the bundle. The index for this repository is generated from `market/plugins.txt` — see [`docs/PUBLISH.md`](docs/PUBLISH.md).
 
-### From npm (once published)
+### From npm
 
 ```sh
-dsh plugin add dsh-drift-guard
+dsh plugin add @glacier2019/dsh-drift-guard
 ```
 
 `index.js` changes need a restart of `dsh web`; client-only changes need a page refresh.
@@ -59,7 +59,7 @@ Everything is set in `cordis.patch.yml` (or the plugin config in your compositio
 
 ```yaml
 - id: drift-guard
-  name: dsh-drift-guard
+  name: '@glacier2019/dsh-drift-guard'
   config:
     minCoverage: 0.2       # answer/task overlap below which a step counts as drifting
     remindAfter: 2         # consecutive drifting steps before a reminder
@@ -72,15 +72,52 @@ Everything is set in `cordis.patch.yml` (or the plugin config in your compositio
 
 Misconfiguration fails loud at load: unknown keys, wrong types and `escalateAfter < remindAfter` all throw.
 
-## Tests
+## Running the checks
+
+Nine layers, each proving something the others cannot. The first four need nothing; the five below them run from the repository root and use `tsx` to import `src` through the workspace paths.
 
 ```sh
-npm run check   # syntax
-npm test        # 170 behavioural checks, no network, no API key
-npm run panel   # client-side pure functions and CSS contracts
+cd plugins/dsh-drift-guard && npm run check && npm test            # syntax + 170 unit checks on a stand-in context
+cd plugins/dsh-drift-guard && node test/panel.mjs                  # the panel's decisions, loaded without a browser
+cd plugins/dsh-drift-guard && node test/why-missing.mjs            # the deployment verdict, against stand-in hosts and profiles
+cd plugins/dsh-drift-guard && node test/switch-dom.mjs             # the dock and panel controls, driven in a jsdom page
+cd "$(git rev-parse --show-toplevel)"                              # the five below need the repository root
+node --import tsx/esm plugins/dsh-drift-guard/test/framework.mts   # real loop, real Session: the correction reaches the request
+node --import tsx/esm plugins/dsh-drift-guard/test/goal-round.mts  # real goal service and round driver: the correction lands inside a goal round
+node --import tsx/esm plugins/dsh-drift-guard/test/host-check.mts  # real WebServer + manifest + slot map: route, bundle and panel slot are accepted
+node --import tsx/esm plugins/dsh-drift-guard/test/cordis-smoke.mjs  # real plugin context: commands, vocabulary path and tallies register
+node --import tsx/esm plugins/dsh-drift-guard/test/e2e-compact.mjs  # real session, real compaction: the reminder still lands afterwards
 ```
 
-The checks cover the pluggable surface (anchor, sub-goals, polarity, the drift streak, debounce, the two ledgers), the persistence round trip, corrupted records, cross-session isolation, and the panel's first-paint and disabled-control states.
+`npm run check && npm test` runs with no network and no API key. The five `tsx` layers need a DeepSeek Harness checkout with this plugin at `plugins/dsh-drift-guard`, because they boot the real loader, Session, goal service, WebServer and compaction service.
+
+[docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) maps each promise this plugin makes to the check that proves it, with the commands and the output they printed.
+
+The page opens by naming the moment that output was observed, and a moment on its own cannot say which code it saw. `node scripts/observe.mjs` writes `docs/observed.json` — that moment beside the SHA-256 of `index.js` and `client.js` — and `run.mjs` holds both pages to it, so changing either file without re-observing turns the suite red instead of leaving a page reporting a run that never saw the code beside it.
+
+`run.mjs` drives a hand-built context and covers decomposition, polarity, negation boundaries, the judge band and the tallies. It also holds the check list to what the page claims: every block it counts carries a number, each number names exactly one block, and a lettered check keeps the plain block it extends, so "Check N" in these pages resolves to one claim instead of whichever a grep prints first. `run.mjs` also holds the panel to the payload: every field `client.js` reads is compared with the keys `statusPayload()` produces, so a renamed or dropped field fails the suite instead of rendering as a cell with no data. `panel.mjs` loads `client.js` through a stand-in module table and calls the three decisions the panel renders from — the chip state, the coverage cell and the pill badge — because those are where a number the reader trusts is chosen. `framework.mts` shows the correction actually reaching the model request, and the same words getting opposite verdicts inside and outside a negated sentence. `goal-round.mts` inspects the `<goal_round>` prompts a real driver injected: a correction lands there, the ruler stays what the human typed, and a goal the human never framed produces no sub-goals at all. It also shows a round judged by its own answers: progress does not carry itself forward, so a later drifting round reads as zero again. `host-check.mts` registers the status route on the real `WebServer` — a `503` there and a `401` on a host with an admission provider both mean the route exists; only `404` means it does not. It also compares the slot the panel registers with the composer children this version declares: a renamed slot is accepted and then never rendered, so the panel would vanish with nothing in the log.
+
+## Verifying a running host
+
+The panel reads `GET /drift-guard/status`, so a host that loaded this plugin answers that path — `401` without a session cookie, `200` with one — and a host that did not answers `404`.
+A `dsh web` process keeps the code it loaded at start, so after changing `index.js` restart it; editing the file alone changes nothing:
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' 'http://127.0.0.1:3080/drift-guard/status?session=probe'
+```
+`404` means this plugin is not in the running process: check that the profile lists it in `dsh.profile.bundles`, then restart.
+
+`scripts/why-missing.mjs` answers the narrower question a `404` leaves open: whether the profile declares the plugin, whether the link underneath still points at this checkout, and whether the running process has it. Those are three different problems with three different fixes, and the verdict names which one you have:
+
+```sh
+node scripts/why-missing.mjs --base http://127.0.0.1:3080
+```
+
+`scripts/host-check.mjs` runs those host-side facts in one pass: it boots with the token `dsh web` prints, reads the status payload, follows the bundle reference the app shell advertises, and confirms the served bundle carries this checkout's `client.js` byte for byte — so a host that answers is also a host running the code you have. Without a token it still proves the route is registered, since `401` is not `404`.
+
+```sh
+node scripts/host-check.mjs --base http://127.0.0.1:3080 --token <the token dsh web printed>
+```
 
 ## Privacy
 
