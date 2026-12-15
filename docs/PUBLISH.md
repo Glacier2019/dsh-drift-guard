@@ -37,13 +37,13 @@ git ls-files | grep -Ei 'storages|probe|output|\.env' || echo "clean"
 
 ## 2. npm
 
-The manifest is already publishable: `name` is `@glacier2026/dsh-drift-guard`, `private` is absent, `license` is MIT, `files` limits the tarball, and `dsh.bundle.patch` is set — the last two are exactly what the market requires.
+The manifest is already publishable: `name` is `@glacier202612/dsh-drift-guard`, `private` is absent, `license` is MIT, `files` limits the tarball, and `dsh.bundle.patch` is set — the last two are exactly what the market requires.
 
 The bundle patch names the package it ships in, so `cordis.patch.yml` must carry the same `name` as `package.json`. A mismatch publishes a package that cannot load.
 
 ```sh
 npm publish --access public
-npm view @glacier2026/dsh-drift-guard version
+npm view @glacier202612/dsh-drift-guard version
 ```
 
 A scoped name always needs `--access public`. When `~/.npmrc` points at a read-only mirror, publish against the public registry explicitly:
@@ -60,7 +60,7 @@ A market is just a JSON file served over HTTPS. This repo ships the generator in
 
 ```sh
 # market/plugins.txt
-@glacier2026/dsh-drift-guard
+@glacier202612/dsh-drift-guard
 https://github.com/Glacier2019/dsh-drift-guard
 ```
 

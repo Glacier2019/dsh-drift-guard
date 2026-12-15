@@ -1,5 +1,5 @@
 # One source per line. Blank lines and # comments are ignored.
 # npm packages: every non-private, non-deprecated version with dsh.bundle
-@glacier2026/dsh-drift-guard
+@glacier202612/dsh-drift-guard
 # Git repositories: release tags plus the default branch
 https://github.com/Glacier2019/dsh-drift-guard
