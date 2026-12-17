@@ -1317,6 +1317,7 @@ const taskText = 'Refactor the benchmark harness so every case streams partial r
   await step()
   const route = routes.get('/drift-guard/status')
   assert.notEqual(route, undefined, 'status route registered')
+  assert.equal(route.auth, 'required', 'status route asks the host for admission')
   const fromRoute = await (await route.resource(new Request('http://host/drift-guard/status?session=session-1'))).json()
   const fromCommand = JSON.parse((await runCommand('drift-guard-status')).text)
   assert.deepEqual(fromRoute, fromCommand, 'route and command agree')

@@ -1,6 +1,6 @@
 # Acceptance
 
-This page maps each promise to the check that proves it. Run the commands from `plugins/dsh-drift-guard/`; the last column is the output observed on this machine at 2026-12-15T20:02:39+08:00, and `test/run.mjs` reads every check count on this page back together with the moment above it, so a stale count fails a test and so does a run that predates the code it reports on.
+This page maps each promise to the check that proves it. Run the commands from `plugins/dsh-drift-guard/`; the last column is the output observed on this machine at 2026-12-18T07:56:27+08:00, and `test/run.mjs` reads every check count on this page back together with the moment above it, so a stale count fails a test and so does a run that predates the code it reports on.
 
 | Promise | Implementation | Evidence | Command | Observed |
 | --- | --- | --- | --- | --- |

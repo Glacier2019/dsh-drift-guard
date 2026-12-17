@@ -3439,6 +3439,10 @@ export function apply(ctx, rawConfig) {
     const dispose = webServer.register({
       kind: 'exact',
       path: STATUS_PATH,
+      // Host route admission. DSH 0.2.3+ enforces `auth` on a webServer route
+      // (engines.dsh excludes older hosts); without it any page in the browser
+      // could read session status through the loopback listener.
+      auth: 'required',
       resource: (request) => {
         const sessionId = new URL(request.url).searchParams.get('session') ?? ''
         return Promise.resolve(new Response(JSON.stringify(statusPayload({ id: sessionId })), {
