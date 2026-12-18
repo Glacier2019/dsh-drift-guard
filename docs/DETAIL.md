@@ -14,6 +14,9 @@ Anchors are not first-come-first-served: each candidate scores on length, digits
 | --- | --- | --- |
 | Answer drift | newest completed answers | consecutive low-coverage answers form a streak |
 | Context drift | pending message window | recent human and agent messages together lose the task vocabulary |
+| Reasoning drift | reasoning blocks of recent answers | consecutive low-overlap reasoning texts form a streak of their own, never mixed into answer coverage |
+
+`reasoningSignal` (on by default) drives the reasoning row: the answer text can still echo the task words while the reasoning behind it has left the task. Mixing the two would raise the answer's coverage and hide the drift it is meant to show, so reasoning is scored on its own. After `reasoningAfter` low-overlap reasoning texts in a row, a reminder naming the reasoning text is injected; the debounce and the reminder ceiling are the same as the answer level's.
 
 Both feed the same channel because a step can only be corrected before its request is built. The plugin scores the session, then appends a `<system-reminder>` user message to the messages entering the model.
 
@@ -39,6 +42,9 @@ The streak decides the level. After `remindAfter` drifting answers the agent get
 | `remind` | inject the stronger re-alignment note |
 | `compact` | ask the compaction service to compact the session first, then inject the note; without that service the note is still injected and a warning is logged at load |
 | `judge` | ask a small model whether the answer really left the task, and inject the note only when it agrees |
+| `gate` | deny every tool call outside `gateAllow` through `tools/pre-execute` until the model writes its conclusion or asks the human |
+
+`recovery: gate` is the hard stop: from the `gateAfter` streak on, and only once the turn has reached `gateMinStep` (default 8), `tools/pre-execute` denies every tool call outside `gateAllow` (by default `ask_user_question`, `write`, `edit`, `todo_write`, `present`, and `job_*`). The step threshold keeps a two-step turn from being gated; once the streak falls below `escalateAfter` — one aligned answer resets it — the gate is released, and the armed flag is persisted with the session record.
 
 `judge` is the answer to false positives: a correct answer that simply uses different words scores low on vocabulary but reads as aligned to a model. One call is made per drifting answer, only at the escalation level, and only when the low level has already drawn a reminder.
 
@@ -71,7 +77,12 @@ Every value below can be changed in the profile patch; unknown keys and out-of-r
 | `escalateAfter` | `4` | streak for the escalation reminder |
 | `checkTiming` | `deferred` | score the answer next step or when it commits |
 | `checkOnTurnEnd` | `true` | score the round again where it ends, so a stopped last round still has a score |
-| `recovery` | `compact` | `compact`, `judge`, or `remind` at escalation |
+| `recovery` | `compact` | `compact`, `judge`, `gate`, or `remind` at escalation |
+| `reasoningSignal` | `true` | Score the reasoning text as its own drift signal, never mixed into the answer text |
+| `reasoningAfter` | `2` | Low-overlap reasoning texts in a row needed for the reasoning reminder |
+| `gateAfter` | `4` | Streak needed before `recovery: gate` denies tools |
+| `gateMinStep` | `8` | Turn step below which the gate never arms |
+| `gateAllow` | `["ask_user_question","write","edit","todo_write","present","job_output","job_kill","job_list"]` | Tools still allowed while the gate is armed: those that write or ask |
 | `judgeAfter` | `4` | streak before the judge call runs |
 | `compactAfter` | `4` | streak before compaction runs |
 | `maxReminderChars` | `1200` | cap on the injected text |

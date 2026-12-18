@@ -14,6 +14,9 @@
 | --- | --- | --- |
 | 回答偏离 | 最近完成的回答 | 连续低重合度的回答累积成 streak |
 | 上下文偏离 | 待发的消息窗口 | 近期人类与 agent 的消息合起来丢失了任务词汇 |
+| 思考偏离 | 最近回答的 reasoning 块 | 连续低重合的 reasoning 文本单独成一条 streak，不并入回答重合度 |
+
+`reasoningSignal`（默认开）把关思考那一行：回答里的文字可能还在复述任务词，而它后面的 reasoning 已经离开了任务。两者混在一起会把回答的重合度抬高，正好盖掉要看的偏离，所以 reasoning 单独判。连续 `reasoningAfter` 条 reasoning 都低于 `minCoverage` 时，注入一条点名「思考过程」的提醒；去抖与提醒次数上限沿用回答档。
 
 两者共用一个通道，因为一个 step 只有在其请求组装前才可能被纠正。插件先给会话打分，再把一条 `<system-reminder>` 用户消息追加到进入模型的消息里。
 
@@ -39,6 +42,9 @@ streak 决定档位。连续 `remindAfter` 条偏离后，agent 收到一条提�
 | `remind` | 直接注入更强的重新对齐提示 |
 | `compact` | 先请求压缩服务压缩会话，再注入提示；没有该服务时提示照发，并在加载时打一条警告 |
 | `judge` | 先问一次小模型：这条回答是真的离开了任务吗？只有它同意才注入提示 |
+| `gate` | 用 `tools/pre-execute` 拒掉 `gateAllow` 之外的每个工具调用，直到模型写出结论或向用户提问 |
+
+`recovery: gate` 是硬闸：streak 达到 `gateAfter` 并且当前回合步数已到 `gateMinStep`（默认 8）之后，`tools/pre-execute` 会拒绝 `gateAllow` 之外的每一次工具调用（默认放行 `ask_user_question`、`write`、`edit`、`todo_write`、`present` 与 `job_*`）。步数门槛让只有两三步的短回合不被闸住；streak 回落到 `escalateAfter` 以下（一条对齐的回答就会把它清零）后闸门自动解除，武装状态随会话记录持久化。
 
 `judge` 针对的是误报：换了一种说法的正确回答，词面重合度很低，但模型读起来是切题的。每次偏离只判一次，而且只在升级档位判——低档位已经发过提醒之后才轮到它。
 
@@ -71,7 +77,12 @@ streak 决定档位。连续 `remindAfter` 条偏离后，agent 收到一条提�
 | `escalateAfter` | `4` | 触发升级提醒的 streak |
 | `checkTiming` | `deferred` | 回答在下一步打分，还是在提交时打分 |
 | `checkOnTurnEnd` | `true` | 一轮结束时再判一次，让停下来的最后一轮也有分数 |
-| `recovery` | `compact` | 升级时 `compact`、`judge` 或 `remind` |
+| `recovery` | `compact` | 升级时 `compact`、`judge`、`gate` 或 `remind` |
+| `reasoningSignal` | `true` | 把 reasoning 文本单独当一路偏离信号，不并进回答词面 |
+| `reasoningAfter` | `2` | 连续低重合的 reasoning 条数达到这个数才提醒 |
+| `gateAfter` | `4` | `recovery: gate` 开始拒工具所需的 streak |
+| `gateMinStep` | `8` | 回合步数低于此值不武装收口闸 |
+| `gateAllow` | `["ask_user_question","write","edit","todo_write","present","job_output","job_kill","job_list"]` | 收口闸期间仍放行的工具：写结论或提问用的那些 |
 | `judgeAfter` | `4` | 走到语义校验所需的 streak |
 | `compactAfter` | `4` | 走到压缩所需的 streak |
 | `maxReminderChars` | `1200` | 注入文本上限 |

@@ -91,7 +91,7 @@ const PERSIST_PLAIN_FIELDS = [
   'pendingCorrection', 'reminders', 'reminderTotal', 'streakReset',
   'round', 'roundMark', 'loggedLine', 'missRound', 'violationRound',
   'subgoalGoal', 'subgoalItems', 'subgoalOmitted', 'subgoalReport', 'subgoalVerdictsKey',
-  'foldLoss', 'debounce',
+  'foldLoss', 'debounce', 'gateArmed',
 ]
 /** Record fields that are a Map in memory; stored as `[key, value]` pairs. */
 const PERSIST_MAP_FIELDS = ['itemDone', 'itemMisses', 'itemStrikes', 'subgoalVerdicts']
@@ -322,8 +322,23 @@ const DEFAULT_CONFIG = {
   remindAfter: 2,
   /** Drifting answers in a row needed for the escalation level. */
   escalateAfter: 4,
-  /** What the escalation level does: `'remind'`, `'compact'`, or `'judge'`. */
+  /** What the escalation level does: `'remind'`, `'compact'`, `'judge'`, or `'gate'`. */
   recovery: 'compact',
+  /**
+   * Score the model's own reasoning text as a separate drift signal. It is
+   * never added to the answer text: reasoning quotes task words even when the
+   * answer has left the task, so mixing the two would raise coverage and hide
+   * the drift this signal exists to name.
+   */
+  reasoningSignal: true,
+  /** Consecutive low-overlap reasoning texts needed for the reasoning reminder. */
+  reasoningAfter: 2,
+  /** Streak needed before `recovery: 'gate'` denies tools outside `gateAllow`. */
+  gateAfter: 4,
+  /** Turn step before which the gate never arms: a short turn is not gated. */
+  gateMinStep: 8,
+  /** Tools still allowed while the gate is armed: tools that write or ask. */
+  gateAllow: ['ask_user_question', 'write', 'edit', 'todo_write', 'present', 'job_output', 'job_kill', 'job_list'],
   /** When a just-finished answer is scored: at the next step, or on commit. */
   checkTiming: 'deferred',
   /**
@@ -424,7 +439,7 @@ function readConfig(raw) {
   for (const key of [
     'windowSteps', 'maxAnchors', 'anchorMinLength', 'minAnswerChars',
     'remindAfter', 'escalateAfter', 'maxReminderChars', 'tinyHumanChars',
-    'judgeAfter', 'compactAfter',
+    'judgeAfter', 'compactAfter', 'reasoningAfter', 'gateAfter', 'gateMinStep',
     'subgoalMaxCount', 'subgoalMaxAnchors', 'subgoalMaxChars', 'subgoalMinChars',
     'subgoalJudgeMax',
     'correctAfter', 'correctEscalateAfter', 'maxCorrectionChars',
@@ -443,7 +458,7 @@ function readConfig(raw) {
   if (typeof config.subgoalJudgeBand !== 'number' || config.subgoalJudgeBand < 0 || config.subgoalJudgeBand > 0.5) {
     throw new TypeError(`[${name}] config.subgoalJudgeBand must be a number in [0, 0.5]`)
   }
-  for (const key of ['subgoals', 'subgoalJudge', 'correct', 'checkOnTurnEnd']) {
+  for (const key of ['subgoals', 'subgoalJudge', 'correct', 'checkOnTurnEnd', 'reasoningSignal']) {
     if (typeof config[key] !== 'boolean') {
       throw new TypeError(`[${name}] config.${key} must be a boolean`)
     }
@@ -454,11 +469,14 @@ function readConfig(raw) {
   if (!Array.isArray(config.domainTerms) || config.domainTerms.some((term) => typeof term !== 'string')) {
     throw new TypeError(`[${name}] config.domainTerms must be an array of strings`)
   }
+  if (!Array.isArray(config.gateAllow) || config.gateAllow.some((tool) => typeof tool !== 'string')) {
+    throw new TypeError(`[${name}] config.gateAllow must be an array of strings`)
+  }
   if (config.locale !== 'zh' && config.locale !== 'en') {
     throw new TypeError(`[${name}] config.locale must be 'zh' or 'en'`)
   }
-  if (config.recovery !== 'compact' && config.recovery !== 'remind' && config.recovery !== 'judge') {
-    throw new TypeError(`[${name}] config.recovery must be 'compact', 'remind', or 'judge'`)
+  if (config.recovery !== 'compact' && config.recovery !== 'remind' && config.recovery !== 'judge' && config.recovery !== 'gate') {
+    throw new TypeError(`[${name}] config.recovery must be 'compact', 'remind', 'judge', or 'gate'`)
   }
   if (config.checkTiming !== 'deferred' && config.checkTiming !== 'immediate') {
     throw new TypeError(`[${name}] config.checkTiming must be 'deferred' or 'immediate'`)
@@ -499,6 +517,27 @@ function textOf(message) {
   const parts = []
   for (const block of message.content) {
     if (block !== null && typeof block === 'object' && block.type === 'text' && typeof block.text === 'string') {
+      parts.push(block.text)
+    }
+  }
+  return parts.join('\n')
+}
+
+/**
+ * Concatenate the reasoning blocks of a message.
+ *
+ * The reasoning text is scored on its own: it is where the model says what it
+ * is doing, so an answer can still echo the task words while the working text
+ * has already left it. Mixing the two would raise the answer's coverage.
+ *
+ * @param {{ content?: unknown }} message A session message.
+ * @returns {string} The message's reasoning text, blocks joined by newlines.
+ */
+function reasoningOf(message) {
+  if (!Array.isArray(message.content)) return ''
+  const parts = []
+  for (const block of message.content) {
+    if (block !== null && typeof block === 'object' && block.type === 'reasoning' && typeof block.text === 'string') {
       parts.push(block.text)
     }
   }
@@ -1548,6 +1587,25 @@ function score(messages, config, previous, basis) {
     }
   }
 
+  // Reasoning is its own signal: the answer words are never mixed into it.
+  // A streak of low-overlap reasoning means the working text has left the task
+  // while the answers still quote it.
+  let reasoningStreak = 0
+  let reasoningCoverage = 1
+  if (config.reasoningSignal) {
+    for (let index = segment.length - 1; index >= 0; index -= 1) {
+      const message = segment[index]
+      if (message.role !== 'assistant') continue
+      const thinking = reasoningOf(message)
+      if (thinking.trim().length < config.minAnswerChars) continue
+      const thinkingCoverage = coverageOf(anchors, thinking)
+      if (thinkingCoverage >= config.minCoverage) break
+      reasoningStreak += 1
+      reasoningCoverage = Math.min(reasoningCoverage, thinkingCoverage)
+    }
+  }
+  const reasoningDrift = reasoningStreak >= config.reasoningAfter
+
   const recent = segment
     .filter((message) => !isOwn(message) && (message.role === 'assistant' || isHuman(message)))
     .slice(-config.windowSteps)
@@ -1598,9 +1656,10 @@ function score(messages, config, previous, basis) {
   if (streak >= config.escalateAfter && injected < REMINDER_CEILING) reminder = 'escalate'
   else if (streak >= config.remindAfter && injected < 1) reminder = 'remind'
   else if (contextDrift && injected === 0) reminder = 'context'
+  else if (reasoningDrift && injected === 0) reminder = 'reasoning'
 
   anchorNext.streak = streak
-  return { reminder, streak, streakCoverage, coverage, goal, candidate, candidateId, window, judgeWindow, answerText, answerCount: answers.length, shortAnswers, injected, reminderCeiling: REMINDER_CEILING, anchor: anchorNext, anchorHeld, carriedStreak, resetFrom, anchors, anchorHits, anchorMissed }
+  return { reminder, streak, streakCoverage, coverage, reasoningStreak, reasoningCoverage, goal, candidate, candidateId, window, judgeWindow, answerText, answerCount: answers.length, shortAnswers, injected, reminderCeiling: REMINDER_CEILING, anchor: anchorNext, anchorHeld, carriedStreak, resetFrom, anchors, anchorHits, anchorMissed }
 }
 
 const COPY = {
@@ -1612,6 +1671,9 @@ const COPY = {
     // are named with the floor, so a zero is not read as "nothing drifted".
     reminderShort: (count, floor) => `本轮有 ${count} 条回答短于 ${floor} 字：小目标照常判定，但连续偏离只数长回答，所以这里的条数不含它们。`,
     context: (pct, floor) => `待发上下文与原始任务的词面重合度只有 ${pct}%，低于 ${floor}% 的阈值，可能已被无关内容稀释。`,
+    reasoning: (streak, pct, floor) => `最近连续 ${streak} 条回答的思考过程与原始任务的词面重合度都低于 ${floor}%，最低 ${pct}%。`,
+    reasoningAsk: '先说清楚这一步在做什么：如果思路已经离开原始任务，回到它；如果任务确实变了，先说明变化点。',
+    gateDeny: (streak) => `drift-guard 收口闸：已经连续 ${streak} 条回答偏离原始任务。先写出你已有的结论，或用 ask_user_question 提问；写过之后才能继续调用其它工具。`,
     remind: '先判断任务是否真的已经改变：如果人类没有改变要求，请停止发散，回到原始任务继续；如果你判断任务确实变了，请明确说明变化点再继续。',
     measure: (asked, counts) => {
       const parts = []
@@ -1706,6 +1768,9 @@ const COPY = {
     answer: (streak, pct, floor) => `The last ${streak} consecutive answers all share less than ${floor}% of the task vocabulary; the lowest is ${pct}%.`,
     reminderShort: (count, floor) => `${count} answers this round were shorter than ${floor} characters: the sub-goals still scored them, but the streak counts only long answers, so this count leaves them out.`,
     context: (pct, floor) => `The pending context shares only ${pct}% of the task vocabulary, below the ${floor}% threshold, and may have been diluted.`,
+    reasoning: (streak, pct, floor) => `The last ${streak} consecutive answers reasoned with less than ${floor}% of the task vocabulary; the lowest is ${pct}%.`,
+    reasoningAsk: 'Say what this step is for: if the line of thought has left the original task, return to it; if the task really changed, state the change first.',
+    gateDeny: (streak) => `drift-guard gate: the last ${streak} answers drifted from the original task. Write the conclusion you have, or ask the user with ask_user_question, before calling other tools.`,
     remind: 'Check whether the task actually changed. If the human has not changed it, stop expanding scope and return to the original task. If it did change, state the change before continuing.',
     measure: (asked, counts) => {
       const parts = []
@@ -1835,6 +1900,7 @@ function reminderText(level, result, config, verified, assessment = null, foldLo
   const floor = percentOf(config.minCoverage)
   const head = ['<system-reminder>', copy.heading, '']
   if (level === 'context') head.push(copy.context(percent, floor))
+  else if (level === 'reasoning') head.push(copy.reasoning(result.reasoningStreak ?? 0, percentOf(result.reasoningCoverage ?? 0), floor))
   else head.push(copy.answer(result.streak, streakPercent, floor))
   // An answer under the floor is never scored for drift, so a streak of zero can
   // mean "nothing drifted" or "nothing was long enough to tell". The count of
@@ -1847,7 +1913,7 @@ function reminderText(level, result, config, verified, assessment = null, foldLo
   if (foldLoss !== null && foldLoss.streak === result.streak) head.push(copy.folded(foldLoss.carried, foldLoss.streak))
   if (verified) head.push(copy.verified)
   const measure = reminderMeasure(assessment, config)
-  const tail = ['', level === 'escalate' ? copy.escalate(result.streak) : copy.remind, '', copy.footer, '</system-reminder>']
+  const tail = ['', level === 'escalate' ? copy.escalate(result.streak) : level === 'reasoning' ? copy.reasoningAsk : copy.remind, '', copy.footer, '</system-reminder>']
   // The ask and the footer outrank what sits above them: a reminder cut inside
   // its own instruction reads as noise. The goal quote yields first, then the
   // measurement; the hard cut remains only for a limit below the fixed parts.
@@ -2669,7 +2735,7 @@ function storeSubgoalReport(sessionRecord, result, assessment, stats) {
  * resumes the counts instead of starting from zero.
  */
 function createStats() {
-  return { totalCheck: 0, judgeTriggered: 0, judgeCalled: 0, judgePassed: 0, judgeFallback: 0, remindSent: 0, correctSent: 0, correctionAnswered: 0, correctionRecovered: 0, subgoalJudgeTriggered: 0, subgoalJudgeCalled: 0, subgoalJudgeFallback: 0, subgoalJudgeFlipped: 0, forbidViolations: 0, foldLost: 0, last: null }
+  return { totalCheck: 0, judgeTriggered: 0, judgeCalled: 0, judgePassed: 0, judgeFallback: 0, remindSent: 0, correctSent: 0, correctionAnswered: 0, correctionRecovered: 0, subgoalJudgeTriggered: 0, subgoalJudgeCalled: 0, subgoalJudgeFallback: 0, subgoalJudgeFlipped: 0, forbidViolations: 0, foldLost: 0, gateDenied: 0, last: null }
 }
 
 /**
@@ -3793,7 +3859,7 @@ export function apply(ctx, rawConfig) {
     if (event.type === 'turn/end' && config.checkOnTurnEnd) assessOnTurnEnd(session, event.data.turn)
   })
 
-  ctx.on('agent/pre-step', async ({ agent, signal, turn }, next) => {
+  ctx.on('agent/pre-step', async ({ agent, signal, turn, step }, next) => {
     const guard = recordOf(agent.session, true)
     if (guard?.paused === true) return next()
     const epoch = guard?.switchEpoch
@@ -3833,6 +3899,20 @@ export function apply(ctx, rawConfig) {
     // so the panel shows the same items the correction was built from.
     const sessionRecord = recordOf(agent.session, true)
     noteFoldLoss(sessionRecord, stats, result)
+    // `recovery: 'gate'`: at the escalation level the tools outside `gateAllow`
+    // are denied, so the model has to write what it has or ask the human. The
+    // gate waits for both the streak and the turn step: a short turn never arms
+    // it, because its counters are still warming up.
+    if (config.recovery === 'gate') {
+      const gateDue = result.reminder === 'escalate'
+        && result.streak >= config.gateAfter
+        && Number.isFinite(step)
+        && step >= config.gateMinStep
+      if (gateDue) sessionRecord.gateArmed = true
+      else if (result.streak < config.escalateAfter) sessionRecord.gateArmed = null
+    } else if (sessionRecord.gateArmed === true) {
+      sessionRecord.gateArmed = null
+    }
     // The turn-end pass has no step to read a route from; the route comes from
     // the agent this session was last seen stepping with.
     if (sessionRecord.agent !== agent) sessionRecord.agent = agent
@@ -4204,4 +4284,22 @@ export function apply(ctx, rawConfig) {
     if (extra.length === 0) return decision
     return { ...decision, messages: [...decision.messages, ...extra] }
   }, { prepend: true })
+
+  // `recovery: 'gate'` needs the tools service: the denial is a listener on
+  // `tools/pre-execute`, and waiting for the service keeps the registration
+  // from running before tools publishes it.
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['tools'], (scope) => {
+      scope.on('tools/pre-execute', async (exec, next) => {
+        const decision = await next()
+        if (decision.kind !== 'allow') return decision
+        if (config.recovery !== 'gate' || exec.agent === undefined) return decision
+        const record = recordOf(exec.agent.session, false)
+        if (record?.gateArmed !== true) return decision
+        if (config.gateAllow.includes(exec.name)) return decision
+        statsFor(exec.agent.session).gateDenied = (statsFor(exec.agent.session).gateDenied ?? 0) + 1
+        return { kind: 'deny', reason: COPY[config.locale].gateDeny(record.anchor?.streak ?? 0) }
+      })
+    })
+  }
 }

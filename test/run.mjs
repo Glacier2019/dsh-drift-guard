@@ -31,6 +31,7 @@ import {
 function harness(config, messages, options = {}) {
   let handler
   let commitHandler
+  let toolHandler
   const calls = []
   const logs = { warn: [], error: [], info: [] }
   // Every command the plugin registers, keyed by name: the plugin now exposes
@@ -44,6 +45,10 @@ function harness(config, messages, options = {}) {
     on(event, fn, opts) {
       if (event === 'session/event') {
         commitHandler = fn
+        return () => {}
+      }
+      if (event === 'tools/pre-execute') {
+        toolHandler = fn
         return () => {}
       }
       assert.equal(event, 'agent/pre-step')
@@ -76,6 +81,22 @@ function harness(config, messages, options = {}) {
               commandsByName.set(definition.name, definition)
               return () => { commandsByName.delete(definition.name) }
             },
+          },
+        })
+        return
+      }
+      if (names[0] === 'tools') {
+        // `recovery: 'gate'` listens to `tools/pre-execute` through this
+        // service; without it the listener is never registered.
+        if (options.tools !== true) return
+        callback({
+          tools: {},
+          on(event, fn) {
+            if (event === 'tools/pre-execute') {
+              toolHandler = fn
+              return () => {}
+            }
+            return () => {}
           },
         })
         return
@@ -168,9 +189,14 @@ function harness(config, messages, options = {}) {
   }
   // `options.next` frees a case to end the step some other way than entering,
   // which is how the rejected-step cases below reach the gate.
-  const step = async (turn) => {
+  const step = async (turn, stepNumber = 1) => {
     const decision = options.next ?? { kind: 'enter', messages: [] }
-    return handler({ agent, turn, signal: new AbortController().signal }, async () => decision)
+    return handler({ agent, turn, step: stepNumber, signal: new AbortController().signal }, async () => decision)
+  }
+  /** Drive one tool call through the tools/pre-execute waterfall. */
+  const preExecute = async (name, who = agent) => {
+    if (toolHandler === undefined) throw new Error('no tools/pre-execute listener is registered')
+    return toolHandler({ name, arguments: {}, agent: who, signal: new AbortController().signal }, async () => ({ kind: 'allow' }))
   }
   /** Invoke a registered command by name, defaulting to the tallies command. */
   // `who` lets a case address a second session through the same plugin
@@ -189,7 +215,7 @@ function harness(config, messages, options = {}) {
   }
   // `handler` and `agent` are exposed so a case can drive a second session
   // through the same listener, which is how cross-session isolation is checked.
-  return { step, handler, agent, calls, logs, runCommand, commit, turnEnd, compactionCalls, routes, definitions: commandsByName, hasCommand: (name = 'drift-guard-stats') => commandsByName.has(name) }
+  return { step, preExecute, handler, agent, calls, logs, runCommand, commit, turnEnd, compactionCalls, routes, definitions: commandsByName, hasCommand: (name = 'drift-guard-stats') => commandsByName.has(name) }
 }
 
 /** An async iterable of stream chunks carrying one text block. */
@@ -4750,6 +4776,54 @@ for (const file of ['../docs/ACCEPTANCE.md', '../docs/ACCEPTANCE.zh.md']) {
   assert.deepEqual(await read(), saved)
   await reopened.runCommand('drift-guard-switch', 'on')
   assert.equal((await reopened.step()).messages.length, 1)
+}
+
+// 152. Reasoning is its own drift signal. An answer can still echo the task
+// words while the working text behind it has left the task; the two texts are
+// never mixed, because reasoning quotes task words and would raise the
+// coverage the answer is measured by.
+{
+  const brief = '把缓存层改成按 session 失效，并补上单元测试。'
+  const said = '缓存层现在按 session 失效，单元测试覆盖了失效和命中两条路径。'
+  const watched = (thinking, id) => ({
+    role: 'assistant', source: { kind: 'model' }, id,
+    content: [{ type: 'reasoning', text: thinking }, { type: 'text', text: said }],
+  })
+  const away = '今天天气不错，来聊聊音乐与诗歌的韵律，也可以聊聊摄影构图；节奏与调式从古典到现代都值得展开，每一种都能写成一本书。'
+  const drifted = harness({}, [user(brief, 'h1'), watched(away, 'a1'), watched(away, 'a2')], { commands: true })
+  const decision = await drifted.step()
+  assert.equal(decision.messages.length, 1, 'two low-overlap reasoning texts send one reminder')
+  assert.match(decision.messages[0].content[0].text, /思考过程/u, 'the wording names the reasoning text, not the answers')
+  const status = JSON.parse((await drifted.runCommand('drift-guard-status')).text)
+  assert.equal(status.log[0].reminder, 'reasoning', 'the decision row records the rule that fired')
+  assert.equal(status.log[0].streak, 0, 'the answers themselves did not drift')
+  const calm = harness({}, [user(brief, 'h1'), watched('把缓存层改成按 session 失效，再补上单元测试。', 'a1'), watched('把缓存层改成按 session 失效，再补上单元测试。', 'a2')], { commands: true })
+  assert.equal((await calm.step()).messages.length, 0, 'reasoning about the task sends nothing')
+  const muted = harness({ reasoningSignal: false }, [user(brief, 'h1'), watched(away, 'a1'), watched(away, 'a2')], { commands: true })
+  assert.equal((await muted.step()).messages.length, 0, 'the signal is a setting the deployment can turn off')
+}
+
+// 153. `recovery: 'gate'` is the hard stop: after the escalation streak the
+// tools outside gateAllow are denied until the model has written or asked. The
+// gate waits for gateMinStep, because a short turn is still warming counters.
+{
+  const config = { recovery: 'gate', gateAfter: 4, gateMinStep: 8 }
+  const messages = [user(taskText, 'h1'), answer(driftText, 'a1'), answer(driftText, 'a2'), answer(driftText, 'a3'), answer(driftText, 'a4')]
+  const gated = harness(config, messages, { tools: true })
+  await gated.step(1, 3)
+  assert.equal((await gated.preExecute('bash')).kind, 'allow', 'a turn below gateMinStep is never gated')
+  await gated.step(1, 9)
+  const denied = await gated.preExecute('bash')
+  assert.equal(denied.kind, 'deny', 'a tool outside the whitelist is denied once the gate is armed')
+  assert.match(denied.reason, /收口闸/u, 'the denial names the gate')
+  assert.equal((await gated.preExecute('ask_user_question')).kind, 'allow', 'asking the human is still allowed')
+  assert.equal((await gated.preExecute('write')).kind, 'allow', 'writing the conclusion is still allowed')
+  messages.push(answer(taskText, 'a5'))
+  await gated.step(2, 10)
+  assert.equal((await gated.preExecute('bash')).kind, 'allow', 'an answer back on task releases the gate')
+  const plain = harness({}, messages, { tools: true })
+  await plain.step(1, 9)
+  assert.equal((await plain.preExecute('bash')).kind, 'allow', 'the gate is off unless recovery says gate')
 }
 
 console.log(`drift-guard: ${CHECK_COUNT} checks passed`)

@@ -1,6 +1,6 @@
 {
   "name": "@glacier202612/dsh-drift-guard",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Notices when an AI agent's answers drift from the human task, confirms the drift with a small model check, and re-anchors the next request.",
   "license": "MIT",
   "author": "dsh-drift-guard contributors",

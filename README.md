@@ -15,6 +15,8 @@ Long agent sessions drift. You ask for one thing, twenty turns later the agent i
 - **Anchors the task.** The anchor is the latest human message, or a goal you pin with `/drift-guard-goal`. A pinned goal survives context compaction.
 - **Decomposes it into sub-goals.** Up to 16, split on sentence and list-item boundaries, each tagged as a requirement or a prohibition (「不许/不要/禁止」 counts as a constraint, so *not doing it* is the win condition).
 - **Scores every answer.** Lexical coverage of the anchor, measured over a window of recent steps rather than one turn.
+- **Reads the reasoning separately.** The reasoning blocks of an answer are scored against the same anchor on their own signal: an answer can echo the task words while the working text behind it has left the task. Reasoning is never mixed into the answer's coverage, because it quotes task words and would raise the score it is measured by.
+- **Can stop rather than nudge (`recovery: gate`).** At the escalation streak, tools outside `gateAllow` are denied until the model writes the conclusion it has or asks the human; the gate waits for `gateMinStep` steps, so a short turn is never blocked.
 - **Confirms borderline calls.** Coverage within ±15% of the 34% threshold goes to one small grouped model call; unparseable output falls back to the lexical verdict, and the call is cached per turn so it is paid once.
 - **Re-anchors.** A reminder after 2 drifting rounds, a correction after 1 undone sub-goal. Both are debounced by a reading signature plus a 20-second cooldown, so one judgement is never injected twice in the same round.
 - **Stays per-session.** Every number, goal and decision log is keyed by session and persisted to `~/.dsh/storages/drift_guard/sessions/<session-id>.json`, so a reload resumes the ledger instead of starting from zero.
@@ -65,7 +67,7 @@ Everything is set in `cordis.patch.yml` (or the plugin config in your compositio
     remindAfter: 2         # consecutive drifting steps before a reminder
     escalateAfter: 4       # consecutive drifting steps before a firmer reminder
     correctAfter: 1        # undone sub-goals before a correction
-    recovery: judge        # compact | remind | judge
+    recovery: judge        # compact | remind | judge | gate
     subgoalMinCoverage: 0.34
     subgoalJudgeBand: 0.15 # coverage within this band goes to the semantic check
 ```
@@ -77,7 +79,7 @@ Misconfiguration fails loud at load: unknown keys, wrong types and `escalateAfte
 Nine layers, each proving something the others cannot. The first four need nothing; the five below them run from the repository root and use `tsx` to import `src` through the workspace paths.
 
 ```sh
-cd plugins/dsh-drift-guard && npm run check && npm test            # syntax + 170 unit checks on a stand-in context
+cd plugins/dsh-drift-guard && npm run check && npm test            # syntax + 172 unit checks on a stand-in context
 cd plugins/dsh-drift-guard && node test/panel.mjs                  # the panel's decisions, loaded without a browser
 cd plugins/dsh-drift-guard && node test/why-missing.mjs            # the deployment verdict, against stand-in hosts and profiles
 cd plugins/dsh-drift-guard && node test/switch-dom.mjs             # the dock and panel controls, driven in a jsdom page
