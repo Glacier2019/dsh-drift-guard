@@ -1569,6 +1569,10 @@ window.__ModuleLoader__.load({
           setError(null)
         } catch (failure) {
           if (!alive.current) return
+          // A failed read must not leave the last successful status on screen:
+          // it would read as a fresh measurement of a session that never
+          // answered.
+          setStatus(null)
           setError(failure instanceof Error ? failure.message : String(failure))
         } finally {
           if (alive.current) setLoading(false)
@@ -2102,19 +2106,32 @@ function countedRatio(pending, t) {
         const tick = async () => {
           try {
             let parsed
+            let missingRoute = false
+            let readError = null
             try {
               parsed = await bounded(readStatus(sessionId))
             } catch (error) {
               if (error.status === 401 || error.status === 403) throw error
+              // Only a host without the route (404) falls back to the switch
+              // command: a timeout or a 5xx means the route is there and the
+              // read failed, and falling back would report a failure as a
+              // successful switch of a guard that never answered.
+              if (error.status === 404) missingRoute = true
+              else readError = error
               parsed = null
             }
             if (!alive || request !== revision.current) return
             const enabled = parsed?.config?.sessionEnabled
-            if (typeof enabled !== 'boolean') {
+            if (missingRoute && typeof enabled !== 'boolean') {
               const current = await switchCommand(sessionId)
               if (!alive || request !== revision.current) return
               setSummary(previous => ({ streak: 0, escalateAt: 4, ...previous, enabled: current }))
               setFailed(false)
+              return
+            }
+            if (typeof enabled !== 'boolean') {
+              setSummary(null)
+              setFailed(readError?.message === 'switchTimeout' ? 'switchTimeout' : 'switchRetry')
               return
             }
             const streak = typeof parsed.stats?.last?.streak === 'number' ? parsed.stats.last.streak : 0

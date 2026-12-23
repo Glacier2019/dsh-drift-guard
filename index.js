@@ -484,7 +484,15 @@ function readConfig(raw) {
   if (config.escalateAfter < config.remindAfter) {
     throw new TypeError(`[${name}] config.escalateAfter must be >= config.remindAfter`)
   }
-  for (const key of ['maxTokens', 'timeoutMs', 'maxSectionChars', 'maxContext']) {
+  for (const key of ['judgeAfter', 'compactAfter', 'gateAfter']) {
+    if (config[key] < config.escalateAfter) {
+      throw new TypeError(`[${name}] config.${key} must be >= config.escalateAfter`)
+    }
+  }
+  if (config.correctEscalateAfter < config.correctAfter) {
+    throw new TypeError(`[${name}] config.correctEscalateAfter must be >= config.correctAfter`)
+  }
+  for (const key of ['maxTokens', 'timeoutMs', 'maxSectionChars', 'maxContext', 'groupMaxTokens', 'groupTimeoutMs']) {
     const value = config.judge[key]
     if (!Number.isInteger(value) || value < 1) {
       throw new TypeError(`[${name}] config.judge.${key} must be a positive integer`)
@@ -1365,14 +1373,16 @@ async function checkBorderline(ctx, config, agent, sessionRecord, assessment, re
     applySubgoalVerdicts(assessment, sessionRecord.subgoalVerdicts)
     return { skipped: near.length - covered.length, failed: 0 }
   }
-  // Nothing to ask with, so nothing was checked: every borderline item keeps the
-  // word score and the report must say so rather than count only the cap. These
-  // were never sent, which is a third reason, not the cap's.
-  if (agent === null) return { skipped: near.length - covered.length, failed: covered.length }
+  // A pass without a live agent (turn end reads the session log, not the step)
+  // still has a route when the config names one, so it can ask the judge too.
+  // Only with neither does every borderline item keep the word score, and the
+  // report must say so rather than count only the cap. These were never sent,
+  // which is a third reason, not the cap's.
+  if (judgeRoute(config, agent) === undefined) return { skipped: near.length - covered.length, failed: covered.length }
   // A call bought here is a call: these counters describe requests, not passes.
   stats.subgoalJudgeCalled = (stats.subgoalJudgeCalled ?? 0) + 1
   const budget = signal ?? AbortSignal.timeout(config.judge.groupTimeoutMs)
-  const judged = await judgeSubgoals(ctx, config, agent, covered, result, budget)
+  const judged = await judgeSubgoals(ctx, config, agent, covered, result, session.id ?? null, budget)
   if (judged.judgeResult !== 'judged') stats.subgoalJudgeFallback = (stats.subgoalJudgeFallback ?? 0) + 1
   sessionRecord.subgoalVerdictsKey = key
   sessionRecord.subgoalVerdicts = judged.verdicts
@@ -1391,13 +1401,14 @@ async function checkBorderline(ctx, config, agent, sessionRecord, assessment, re
  * verdicts and keeps the word score.
  * @param {import('@deepseek-ai/cordis').Context} ctx Plugin context.
  * @param {ReturnType<typeof readConfig>} config Plugin config.
- * @param {import('@deepseek-ai/dsh-agent').Agent} agent The stepping agent.
+ * @param {import('@deepseek-ai/dsh-agent').Agent | null | undefined} agent The stepping agent, or null when this pass has none.
  * @param {object[]} items Borderline sub-goals to review.
  * @param {ReturnType<typeof plan>} result Scored plan.
+ * @param {string | null} sessionId Session id for the stream request, when no agent is live.
  * @param {AbortSignal} signal The step's cancellation signal.
  * @returns {Promise<{ verdicts: Map<string, object>, judgeResult: string, reason: string, route?: string, text?: string }>} Verdicts and how the call ended.
  */
-async function judgeSubgoals(ctx, config, agent, items, result, signal) {
+async function judgeSubgoals(ctx, config, agent, items, result, sessionId, signal) {
   const route = judgeRoute(config, agent)
   if (route === undefined) return { verdicts: new Map(), judgeResult: 'skipped', reason: 'no-route' }
   const label = `${route.provider}/${route.model}`
@@ -1414,7 +1425,7 @@ async function judgeSubgoals(ctx, config, agent, items, result, signal) {
       maxTokens: config.judge.groupMaxTokens,
       temperature: 0,
       signal: combined,
-      sessionId: agent.session.id,
+      sessionId: agent?.session?.id ?? sessionId ?? undefined,
     })
     for await (const chunk of stream) assembler.push(chunk)
   } catch (error) {
@@ -1713,7 +1724,6 @@ const COPY = {
       shortAnswers: (count, floor) => `其中 ${count} 条短于 ${floor} 字，不进 streak 的词面计分，但仍算本轮作答，已参与小目标判定。`,
       cumulative: (done, total) => `这一份任务书到现在累计做完 ${done}/${total} 条，本轮只是在本轮回答里又对了一遍。`,
       trigger: (undone, floor) => `本轮未完成 ${undone} 条，达到 correctAfter ${floor} 的设置，所以发了这条纠偏。`,
-      trigger: (undone, floor) => `本轮未完成 ${undone} 条，达到 correctAfter ${floor}，所以发了这条纠偏。`,
       escalation: (misses, text) => `前 ${misses} 条纠偏之后结果没有变化，这次只做一件事：先完成「${text}」，其余先放着。`,
       escalationKeep: (misses, text) => `前 ${misses} 条纠偏之后结果没有变化，这次只守一件事：不再违反「${text}」，其余先放着。`,
       lastOutcome: (reached, total, delta) => (delta > 0
@@ -1809,7 +1819,6 @@ const COPY = {
       judgeOff: (count) => `${count} sat against the threshold but were never sent for a check (it is switched off, or no route is usable), so those ${count} keep the word score.`,
       cumulative: (done, total) => `This brief is ${done}/${total} done so far; this round only re-read its own answers.`,
       trigger: (undone, floor) => `${undone} item(s) are still open, at or above the correctAfter setting of ${floor}, which is what sent this correction.`,
-      trigger: (undone, floor) => `${undone} item(s) are unfinished this round, which meets correctAfter ${floor}, so this correction was sent.`,
       escalation: (misses, text) => `${misses} earlier corrections changed nothing. Do one thing this round: finish "${text}" and leave the rest.`,
       escalationKeep: (misses, text) => `${misses} earlier corrections changed nothing. Keep one thing this round: stop violating "${text}" and leave the rest.`,
       lastOutcome: (reached, total, delta) => (delta > 0
@@ -2252,20 +2261,23 @@ function judgePrompt(config, result) {
 
 /**
  * Resolve which provider/model answers the judge call. An empty configured pair
- * reuses the route the agent itself would use for the next step.
+ * reuses the route the agent itself would use for the next step: the model the
+ * agent selected, or the options it was created with. Callers on the turn-end
+ * pass may have no live agent: then only a complete configured pair names a
+ * route, because there is no session to borrow one from.
  * @param {ReturnType<typeof readConfig>} config Plugin config.
- * @param {import('@deepseek-ai/dsh-agent').Agent} agent The stepping agent.
+ * @param {import('@deepseek-ai/dsh-agent').Agent | null | undefined} agent The stepping agent, or null without one.
  * @returns {{ provider: string, model: string } | undefined} Route, or undefined when none is complete.
  */
 function judgeRoute(config, agent) {
   if (config.judge.provider.length > 0 && config.judge.model.length > 0) {
     return { provider: config.judge.provider, model: config.judge.model }
   }
-  const selected = agent.model?.current?.()
+  const selected = agent?.model?.current?.()
   if (selected !== undefined && selected !== null && typeof selected.provider === 'string' && typeof selected.model === 'string') {
     return { provider: selected.provider, model: selected.model }
   }
-  const { provider, model } = agent.options ?? {}
+  const { provider, model } = agent?.options ?? {}
   if (typeof provider === 'string' && provider.length > 0 && typeof model === 'string' && model.length > 0) {
     return { provider, model }
   }
@@ -2294,12 +2306,13 @@ function verdictOf(text) {
  * keeps the word-score behaviour instead of silently dropping the reminder.
  * @param {import('@deepseek-ai/cordis').Context} ctx Plugin context.
  * @param {ReturnType<typeof readConfig>} config Plugin config.
- * @param {import('@deepseek-ai/dsh-agent').Agent} agent The stepping agent.
+ * @param {import('@deepseek-ai/dsh-agent').Agent | null | undefined} agent The stepping agent, or null when this pass has none.
  * @param {ReturnType<typeof plan>} result Scored plan.
+ * @param {string | null} sessionId Session id for the stream request, when no agent is live.
  * @param {AbortSignal} signal The step's cancellation signal.
  * @returns {Promise<{ verdict: 'aligned' | 'drifted', reason: string, route?: string, text?: string }>} Verdict and why.
  */
-async function judgeDrift(ctx, config, agent, result, signal) {
+async function judgeDrift(ctx, config, agent, result, sessionId, signal) {
   const route = judgeRoute(config, agent)
   if (route === undefined) return { verdict: 'drifted', reason: 'no-route', judgeResult: 'skipped' }
   const label = `${route.provider}/${route.model}`
@@ -2318,7 +2331,7 @@ async function judgeDrift(ctx, config, agent, result, signal) {
       maxTokens: config.judge.maxTokens,
       temperature: 0,
       signal: combined,
-      sessionId: agent.session.id,
+      sessionId: agent?.session?.id ?? sessionId ?? undefined,
     })
     for await (const chunk of stream) assembler.push(chunk)
   } catch (error) {
@@ -3509,7 +3522,17 @@ export function apply(ctx, rawConfig) {
       // (engines.dsh excludes older hosts); without it any page in the browser
       // could read session status through the loopback listener.
       auth: 'required',
-      resource: (request) => {
+      // A hosted host can admit non-owner peers (share viewers, remote
+      // callers). Session status names the brief and the answers, so only the
+      // owner reads it. The host always passes the peer; a request without
+      // one is the direct in-process call the host itself makes.
+      resource: (request, peer) => {
+        if (peer !== undefined && peer.principal.kind !== 'owner') {
+          return Promise.resolve(new Response(JSON.stringify({ error: 'forbidden' }), {
+            status: 403,
+            headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+          }))
+        }
         const sessionId = new URL(request.url).searchParams.get('session') ?? ''
         return Promise.resolve(new Response(JSON.stringify(statusPayload({ id: sessionId })), {
           status: 200,
@@ -3736,7 +3759,6 @@ export function apply(ctx, rawConfig) {
               const queuedCounts = progressCounts(assessment)
               sessionRecord.pendingCorrection.reached = queuedCounts.reached
               sessionRecord.pendingCorrection.total = queuedCounts.total
-              sessionRecord.pendingCorrection.kind = progressKind(assessment)
               // The header prints the same pair the history row prints, so it
               // carries the same word for what the pair counts.
               sessionRecord.pendingCorrection.kind = progressKind(assessment)
@@ -3904,8 +3926,10 @@ export function apply(ctx, rawConfig) {
     // gate waits for both the streak and the turn step: a short turn never arms
     // it, because its counters are still warming up.
     if (config.recovery === 'gate') {
-      const gateDue = result.reminder === 'escalate'
-        && result.streak >= config.gateAfter
+      // Armed by streak and step, not by the reminder level: the reminder
+      // ceiling stops further reminders in the same anchor segment, and a gate
+      // that waited for `reminder === 'escalate'` would never arm after it.
+      const gateDue = result.streak >= config.gateAfter
         && Number.isFinite(step)
         && step >= config.gateMinStep
       if (gateDue) sessionRecord.gateArmed = true
@@ -4039,7 +4063,7 @@ export function apply(ctx, rawConfig) {
       stats.judgeTriggered += 1
       const cached = result.candidateId === null ? undefined : verdicts.get(agent.session)?.get(result.candidateId)
       if (cached === undefined) stats.judgeCalled += 1
-      const verdict = cached ?? await judgeDrift(ctx, config, agent, result, signal)
+      const verdict = cached ?? await judgeDrift(ctx, config, agent, result, agent.session.id ?? null, signal)
       if (interrupted()) return next()
       if (cached === undefined && result.candidateId !== null) {
         let perSession = verdicts.get(agent.session)

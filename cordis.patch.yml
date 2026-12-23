@@ -3,6 +3,9 @@
 # This plugin only adds a message. It cannot delete or revert history: DSH has
 # no rollback API. Recovery is a reminder plus, optionally, the DSH compaction
 # service rewriting older history.
+#
+# The values below are the defaults the plugin ships with. Edit them here to
+# change a deployment; an omitted key takes the same default from the code.
 - insert:
     - id: drift-guard
       name: '@glacier202612/dsh-drift-guard'
@@ -11,26 +14,53 @@
         locale: zh
         windowSteps: 8
         maxAnchors: 24
-        anchorMinLength: 3
+        anchorMinLength: 2
+        anchorMinScriptShare: 0.25
+        domainTerms: []
+        # Split the goal text into sub-goals and score each one.
+        subgoals: true
+        subgoalMaxCount: 16
+        subgoalMaxAnchors: 8
+        subgoalMaxChars: 60
+        subgoalMinChars: 6
+        subgoalMinCoverage: 0.34
+        subgoalJudge: true
+        subgoalJudgeBand: 0.15
+        subgoalJudgeMax: 4
+        correct: true
+        correctAfter: 1
+        correctEscalateAfter: 2
+        maxCorrectionChars: 1600
         minCoverage: 0.2
         minAnswerChars: 40
         remindAfter: 2
         escalateAfter: 4
-        # remind | compact | judge.
+        # remind | compact | judge | gate.
         # 'compact' needs the separate compaction plugin; without it the
         # escalation level injects a reminder only and logs a warning at load.
         # 'judge' asks a small model once per drifting answer, which costs one
-        # extra request.
-        recovery: judge
+        # extra request. 'gate' denies tools outside gateAllow until the model
+        # writes its conclusion or asks the human.
+        recovery: compact
+        # Score the model's reasoning text as a separate drift signal.
+        reasoningSignal: true
+        reasoningAfter: 2
+        # Streak and minimum step before `recovery: 'gate'` denies tools outside
+        # gateAllow. A short turn is never gated.
+        gateAfter: 4
+        gateMinStep: 8
+        gateAllow: ['ask_user_question', 'write', 'edit', 'todo_write', 'present', 'job_output', 'job_kill', 'job_list']
         # deferred scores the answer on the next step; immediate scores it when
         # the answer is committed. Both land the reminder on a later step,
         # because a sent answer cannot be pulled back.
         checkTiming: deferred
+        # Also score the round where it ends, so a run that stops is not left
+        # with an unscored last round.
+        checkOnTurnEnd: true
         maxReminderChars: 1200
-        # false keeps the first human message as the anchor for the whole
-        # session, so a follow-up question does not silently move the baseline
-        # and a compaction cannot strand the anchor on a padding message.
-        resetOnNewHuman: false
+        # true moves the anchor to a new human message; false keeps the first
+        # human message for the whole session.
+        resetOnNewHuman: true
         # A human message shorter than tinyHumanChars carries no task. With the
         # next switch on, such a message keeps the previous anchor and streak
         # instead of moving the baseline to "好" or "ok".
@@ -54,3 +84,6 @@
           # Only this many recent messages are handed to the judge; the session
           # history and the word score are unaffected.
           maxContext: 6
+          groupMaxTokens: 160
+          groupTimeoutMs: 4000
+          prompt: ''

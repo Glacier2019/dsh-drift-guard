@@ -3901,7 +3901,7 @@ const taskText = 'Refactor the benchmark harness so every case streams partial r
   const fired = harness({}, [user(brief, 'h1'), answer('这一轮先看一下别的问题。', 'a1')])
   const body = pick(await fired.step())[0].content[0].text
   assert.match(body, /本轮未完成 2 条，达到 correctAfter 1/, 'the gate condition is stated with its numbers')
-  const held = harness({ correctAfter: 5 }, [user(brief, 'h1'), answer('这一轮先看一下别的问题。', 'a1')])
+  const held = harness({ correctAfter: 5, correctEscalateAfter: 5 }, [user(brief, 'h1'), answer('这一轮先看一下别的问题。', 'a1')])
   assert.equal(pick(await held.step()).length, 0, 'below the gate the same round sends nothing')
 }
 // 130. A reminder carries its own derivation, but only the row of numbers
@@ -3962,7 +3962,7 @@ const taskText = 'Refactor the benchmark harness so every case streams partial r
 // row that stayed under the line has to carry the same two numbers.
 {
   const brief = '1、补上登录页的深色模式。\n2、把设置页的下拉菜单换成开关。'
-  const run = harness({ correctAfter: 2 }, [user(brief, 'h1'), answer('深色模式已经补上，样式表里加了暗色变量。', 'a1')], { commands: true })
+  const run = harness({ correctAfter: 2, correctEscalateAfter: 2 }, [user(brief, 'h1'), answer('深色模式已经补上，样式表里加了暗色变量。', 'a1')], { commands: true })
   await run.step()
   const decision = await run.step()
   assert.equal(decision.messages.length, 0, 'one unfinished item stays below a gate of two')
@@ -4824,6 +4824,96 @@ for (const file of ['../docs/ACCEPTANCE.md', '../docs/ACCEPTANCE.zh.md']) {
   const plain = harness({}, messages, { tools: true })
   await plain.step(1, 9)
   assert.equal((await plain.preExecute('bash')).kind, 'allow', 'the gate is off unless recovery says gate')
+}
+
+// 154. The reminder ceiling bounds reminders, not the gate. Two reminders are
+// already spent in this anchor segment, so the streak is past `escalateAfter`
+// and the reminder is withheld; the gate still arms from the streak and the
+// step, or a deployment would lose both reminders and the gate at once.
+{
+  const injected = (text) => ({ role: 'user', source: { kind: 'drift-guard' }, content: [{ type: 'text', text }] })
+  const config = { recovery: 'gate', gateAfter: 4, gateMinStep: 8 }
+  const messages = [
+    user(taskText, 'h1'),
+    answer(driftText, 'a1'),
+    answer(driftText, 'a2'),
+    answer(driftText, 'a3'),
+    answer(driftText, 'a4'),
+    injected('<system-reminder>first</system-reminder>'),
+    injected('<system-reminder>second</system-reminder>'),
+  ]
+  const capped = harness(config, messages, { tools: true })
+  const decision = await capped.step(1, 9)
+  assert.equal(decision.messages.length, 0, 'a spent ceiling still sends no reminder')
+  const denied = await capped.preExecute('bash')
+  assert.equal(denied.kind, 'deny', 'the gate arms on streak and step even after the ceiling is spent')
+  assert.match(denied.reason, /收口闸/u, 'and the denial names the gate')
+  assert.equal((await capped.preExecute('ask_user_question')).kind, 'allow', 'asking is still allowed')
+  assert.equal((await capped.preExecute('write')).kind, 'allow', 'writing is still allowed')
+
+  const unbounded = harness({ recovery: 'gate' }, messages, { tools: true })
+  messages.push(answer(taskText, 'a5'))
+  await unbounded.step(1, 9)
+  assert.equal((await unbounded.preExecute('bash')).kind, 'allow', 'an answer back on task releases the gate')
+}
+
+// 155. The judge route is read from the agent the session runs on, and a pass
+// that has no live agent still reaches the judge when the config names a
+// provider and a model: the turn-end pass scores from the session log and the
+// route comes from the config. Without a route every borderline item keeps the
+// word score and says so.
+{
+  const nearBrief = ['1、前视视频连续帧输入与时间戳对齐。', '2、前视视频的时间戳对齐。'].join('\n')
+  const nearText = '前视摄像头拍到的视频已经拿到，接下来先处理其余的部分，然后再看别的。'
+  const configured = harness(
+    { anchorMinLength: 2, subgoalJudgeMax: 1, judge: { provider: 'deepseek', model: 'deepseek-chat', enabled: true } },
+    [user(nearBrief, 'h1'), answer(nearText, 'a1')],
+    { commands: true, stream: 'g2 done — 前视视频的时间戳对齐' },
+  )
+  await configured.step()
+  assert.equal(configured.calls.length, 1, 'the configured pair is the route the judge call takes')
+  assert.equal(configured.calls[0].provider, 'deepseek', 'the caller names the provider')
+  assert.equal(configured.calls[0].model, 'deepseek-chat', 'and the model')
+  assert.equal(configured.calls[0].sessionId, 'session-1', 'and the request carries the session id')
+  const status = JSON.parse((await configured.runCommand('drift-guard-status')).text)
+  assert.equal(status.stats.subgoalJudgeCalled, 1, 'the grouped check ran once')
+  assert.equal(status.stats.subgoalJudgeFallback ?? 0, 0, 'and came back as a verdict')
+}
+
+// 156. A peer that is not the owner is refused the status route, and a request
+// without one keeps working: the route's caller sends no peer, while a
+// signed-in browser sends the owner principal the host built for it.
+{
+  const route = harness({}, [user(taskText, 'h1'), answer(driftText, 'a1')], { webServer: true }).routes.get('/drift-guard/status')
+  assert.ok(route !== undefined, 'the status route is registered')
+  const refused = await route.resource(
+    new Request('http://host/drift-guard/status?session=session-1'),
+    { principal: { kind: 'other' } },
+  )
+  assert.equal(refused.status, 403, 'a peer that is not the owner is refused')
+  assert.match(await refused.text(), /forbidden/, 'and the body says why')
+  const accepted = await route.resource(
+    new Request('http://host/drift-guard/status?session=session-1'),
+    { principal: { kind: 'owner' } },
+  )
+  assert.equal(accepted.status, 200, 'the owner peer reads the status')
+  const unpeered = await route.resource(new Request('http://host/drift-guard/status?session=session-1'))
+  assert.equal(unpeered.status, 200, 'a caller without a peer still reads the status')
+}
+
+// 157. The config checks that keep a threshold from sitting below the one it
+// follows: a judge, compaction or gate line below `escalateAfter` never fires,
+// `correctEscalateAfter` below `correctAfter` is the same inversion for the
+// correction, and a judge count or timeout that is not a positive integer is a
+// setting that cannot be spent.
+{
+  const bare = { on() {}, get() {}, logger: { warn() {} } }
+  assert.throws(() => apply(bare, { judgeAfter: 1 }), /judgeAfter/)
+  assert.throws(() => apply(bare, { compactAfter: 1 }), /compactAfter/)
+  assert.throws(() => apply(bare, { gateAfter: 1 }), /gateAfter/)
+  assert.throws(() => apply(bare, { correctEscalateAfter: 0, correctAfter: 1 }), /correctEscalateAfter/)
+  assert.throws(() => apply(bare, { judge: { groupMaxTokens: 0 } }), /judge\.groupMaxTokens/)
+  assert.throws(() => apply(bare, { judge: { timeoutMs: 1.5 } }), /judge\.timeoutMs/)
 }
 
 console.log(`drift-guard: ${CHECK_COUNT} checks passed`)
